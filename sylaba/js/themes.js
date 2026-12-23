@@ -72,6 +72,7 @@ export const PALETTES = {
     light: {
       acc: "#7A2E43", bar: "#68985D", bg: "#FFF2E5", btn: "#7A2E43", btnInk: "#FFF2E5",
       c1: "#94B68D", c2: "#6B8B64", c3: "#43613D", card: "#FFFAF4", cover: "#3E5A3F",
+      field: "#9A7C6B", // borde de campos: 3,5:1 sobre el fondo (WCAG 1.4.11)
       fab: "#7A2E43", fabInk: "#FFF2E5", foil: "#EBD3A0", hero: "#F7CDB0", heroInk: "#2B1A1C",
       heroMut: "#6A4640", hi: "#7A2E43", hiInk: "#FFF2E5", ink: "#2B1A1C", line: "#EFD9C5",
       logo: "#7A2E43", mark: "#F9CFD2", markInk: "#2B1A1C", medal: "#3E5A3F", medalInk: "#F7CDB0",
@@ -81,6 +82,7 @@ export const PALETTES = {
     dark: {
       acc: "#F3B58E", bar: "#6A9C54", bg: "#1E1512", btn: "#F3B58E", btnInk: "#1E1512",
       c1: "#46613A", c2: "#8BA97F", c3: "#D6F6CA", card: "#291D18", cover: "#3E5A3F",
+      field: "#86695A", // borde de campos: 3,6:1 sobre el fondo
       fab: "#F3B58E", fabInk: "#1E1512", foil: "#EBD3A0", hero: "#432C22", heroInk: "#FBE9DA",
       heroMut: "#DDBFA9", hi: "#E79AA9", hiInk: "#1E1512", ink: "#FBE9DA", line: "#4C372D",
       logo: "#F7B98F", mark: "#6B3440", markInk: "#FFE7E2", medal: "#95AE8B", medalInk: "#432C22",

@@ -1,6 +1,5 @@
-import { toDay, fromDay } from "./models.js";
+import { toDay, fromDay, addDays } from "./models.js";
 
-export const addDays = (d, n) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n);
 export const monday = (d) => addDays(d, -((d.getDay() + 6) % 7));
 
 /** Días leídos que forman una "palabra": una semana con un día de descanso permitido. */
@@ -46,8 +45,7 @@ export class Stats {
    * Racha de días leyendo. Un día sin leer por semana (de lunes a domingo)
    * cuenta como descanso y no rompe la racha. Hoy sin leer tampoco la rompe.
    */
-  streak(today = new Date()) {
-    const read = this.readDays();
+  streak(today = new Date(), read = this.readDays()) {
     let day = read.has(toDay(today)) ? today : addDays(today, -1);
     let count = 0;
     const restWeeks = new Set();
@@ -71,10 +69,10 @@ export class Stats {
    */
   bestStreak(today = new Date()) {
     const read = this.readDays();
-    let best = this.streak(today).days;
+    let best = this.streak(today, read).days;
     for (const d of read) {
       const day = fromDay(d);
-      if (!read.has(toDay(addDays(day, 1)))) best = Math.max(best, this.streak(day).days);
+      if (!read.has(toDay(addDays(day, 1)))) best = Math.max(best, this.streak(day, read).days);
     }
     return best;
   }

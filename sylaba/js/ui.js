@@ -1,4 +1,16 @@
 import { CLOTHS } from "./themes.js";
+import { toDay, fromDay, addDays } from "./models.js";
+
+/** Letras de la palabra más larga: un título de varias palabras se parte en líneas, solo una palabra larga se achica. */
+export const longest = (text) => Math.max(1, ...String(text).split(/\s+/).map((w) => [...w].length));
+
+/** Fecha corta y la misma en toda la app: «Hoy», «Ayer» o «21 de diciembre» (con año si no es este). */
+export const dayLabel = (day) => {
+  const today = toDay(), d = fromDay(day);
+  if (day === today) return "Hoy";
+  if (day === toDay(addDays(new Date(), -1))) return "Ayer";
+  return d.toLocaleDateString("es", { day: "numeric", month: "long", year: day.slice(0, 4) === today.slice(0, 4) ? undefined : "numeric" });
+};
 
 /** Escapa texto del usuario antes de ponerlo en HTML. */
 export const esc = (v) =>
@@ -151,6 +163,8 @@ export class Sheet {
     // Se recuerda quién la abrió; si la hoja ya estaba abierta y solo cambia, sigue siendo el mismo.
     if (!this.dialog.open) this.returnKey = focusKey(document.activeElement);
     this.dialog.innerHTML = html;
+    // La hoja se anuncia con su título ("Terminar sesión", "¿Borrar todo?"), no como "Formulario".
+    this.dialog.querySelector("h2")?.setAttribute("id", "sheet-title");
     this.onClose = onClose;
     if (!this.dialog.open) this.dialog.showModal();
     this.dialog.scrollTop = 0;

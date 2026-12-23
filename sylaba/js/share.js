@@ -5,6 +5,7 @@
 
 import { TYPOGRAPHY } from "./themes.js";
 import { clothFor, esc, formatMinutes, icon } from "./ui.js";
+import { usefulContext } from "./words.js";
 
 const SERIF = TYPOGRAPHY.display, SANS = TYPOGRAPHY.body;
 const W = 1080, H = 1920, CARD_X = 96, CARD_W = W - 2 * CARD_X, PAD = 64;
@@ -359,8 +360,10 @@ function wordCard(ctx, d, img, c) {
 /** Datos de la tarjeta de una sesión: de qué página a qué página avanzó. */
 export function sessionShareData(store, stats, s) {
   const b = store.book(s.bookId);
-  const list = store.sessions.filter((x) => x.bookId === s.bookId).sort((x, y) => x.day.localeCompare(y.day) || x.createdAt - y.createdAt);
-  let page = b?.startPage ?? 0;
+  // Cada lectura (la primera y cada relectura) cuenta sus páginas desde su propio inicio.
+  const part = b ? store.part(b, s.createdAt) : { at: -Infinity, end: Infinity, start: 0 };
+  const list = b ? store.partSessions(b, part) : [];
+  let page = part.start;
   for (const x of list) { if (x.id === s.id) break; page += x.pages || 0; }
   const date = new Date(s.day + "T12:00").toLocaleDateString("es", { day: "numeric", month: "long", year: "numeric" });
   return {
@@ -432,7 +435,7 @@ export class Share {
     const it = this.item;
     if (this.kind === "sesion") return sessionShareData(this.app.store, this.app.stats, it);
     if (this.kind === "frase") return { book: this.book, text: this.edits[it.id] ?? it.text, page: it.page };
-    return { book: this.book, word: it.text, context: it.context, meaning: it.meaning, page: it.page };
+    return { book: this.book, word: it.text, context: usefulContext(it) ? it.context : "", meaning: it.meaning, page: it.page };
   }
 
   async draw() {

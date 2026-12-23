@@ -1,4 +1,4 @@
-import { Book, Session, Note, ActiveSession, STATUS, NOTE_TYPES, toDay } from "./models.js";
+import { Book, Session, Note, ActiveSession, STATUS, NOTE_TYPES, toDay, fromDay, addDays } from "./models.js";
 import { Store } from "./store.js";
 import { Stats } from "./stats.js";
 import { ThemeManager } from "./theme.js";
@@ -8,12 +8,13 @@ import { Sound } from "./sound.js";
 import { knownFacts, factsFromArticle } from "./facts.js";
 import { CoverTone, hexToOklch, oklchToHex } from "./cover-tone.js";
 import { Share } from "./share.js";
-import { esc, plural, formatMinutes, cover, shrinkImage, Sheet, Toast, icon, clothFor, focusKey, findByKey, focusContent } from "./ui.js";
+import { esc, plural, formatMinutes, cover, shrinkImage, Sheet, Toast, icon, clothFor, focusKey, findByKey, focusContent, dayLabel, longest } from "./ui.js";
 import { HomeView, LibraryView, BookView, ReaderView, NotesView, ProgressView, SettingsView } from "./views.js";
-import { WordMatcher } from "./words.js";
+import { WordMatcher, usefulContext, lower } from "./words.js";
 
 const num = (v) => (v === "" || v == null ? null : Math.max(0, Math.round(Number(v)) || 0));
 const momentOf = (d) => { const h = d.getHours(); return h < 6 ? "madrugada" : h < 12 ? "mañana" : h < 19 ? "tarde" : "noche"; };
+
 const MOMENT_TEXT = { mañana: " por la mañana", tarde: " por la tarde", noche: " por la noche", madrugada: " de madrugada" };
 /** Resalta la primera aparición de una palabra dentro de su frase. */
 const highlightIn = (phrase, word) => {
@@ -33,7 +34,7 @@ class App {
     this.sound = new Sound(() => this.store.settings.sound !== false);
     this.sheet = new Sheet(document.getElementById("sheet"));
     this.toast = new Toast(document.getElementById("toast"));
-    this.ui = { filter: "todos", q: "", noteType: "palabra", nq: "", noteBook: "", noteMissing: false, period: "semana", pick: null, bubble: {} };
+    this.ui = { filter: "todos", q: "", noteType: "palabra", nq: "", noteBook: "", noteMissing: false, period: "semana", pick: null, bubble: {}, folds: new Set() };
     this.views = {
       inicio: new HomeView(this), biblioteca: new LibraryView(this), libro: new BookView(this),
       leer: new ReaderView(this), notas: new NotesView(this), progreso: new ProgressView(this), ajustes: new SettingsView(this),
@@ -100,11 +101,13 @@ class App {
   /** Fila de una sesión. Dentro de la ficha de un libro no repite su portada ni su título. */
   sessionRow(s, showBook = true) {
     const b = this.store.book(s.bookId);
-    const when = `${s.day === toDay() ? "Hoy" : new Date(s.day + "T12:00").toLocaleDateString("es", { day: "numeric", month: "long" })}${MOMENT_TEXT[s.moment] ?? ""}`;
+    const when = `${dayLabel(s.day)}${MOMENT_TEXT[s.moment] ?? ""}`;
     // El ritmo solo tiene sentido en sesiones de al menos 10 minutos.
     const pace = s.minutes >= 10 && s.pace ? `${s.pace} págs. por hora` : "";
-    return `<li><button type="button" class="session ${showBook ? "" : "bare"}" data-action="session-form" data-id="${esc(s.id)}" aria-label="Editar sesión">
-      ${showBook ? (b ? cover(b, "xs") : "<span></span>") : ""}
+    // El nombre dice qué sesión es y que se puede editar; la portada no se lee (repetía el título).
+    const label = `Editar sesión: ${[showBook && (b?.title ?? "Libro eliminado"), when, plural(s.pages, "pág.", "págs."), s.minutes ? formatMinutes(s.minutes) : "sin tiempo"].filter(Boolean).join(", ")}`;
+    return `<li><button type="button" class="session ${showBook ? "" : "bare"}" data-action="session-form" data-id="${esc(s.id)}" aria-label="${esc(label)}">
+      ${showBook ? `<span aria-hidden="true">${b ? cover(b, "xs") : ""}</span>` : ""}
       <span class="s-main"><b>${showBook ? esc(b?.title ?? "Libro eliminado") : when}</b><span class="muted">${[showBook && when, pace].filter(Boolean).join(", ")}</span>${s.note ? `<span class="s-note">${this.underline(s.note, { tap: false })}</span>` : ""}</span>
       <span class="s-nums"><b>${plural(s.pages, "pág.", "págs.")}</b><span class="muted">${s.minutes ? formatMinutes(s.minutes) : "sin tiempo"}</span></span>
     </button></li>`;
@@ -115,7 +118,7 @@ class App {
     const b = showBook && this.store.book(n.bookId);
     let inner;
     // Sin significado: solo un punto en la esquina, para no repetir el mismo texto en cada recuadro.
-    if (n.type === "palabra") inner = `<b class="w">${esc(n.text)}</b>${n.meaning ? `<span class="sub">${esc(n.meaning)}</span>` : '<span class="miss" aria-label="Sin significado"></span>'}`;
+    if (n.type === "palabra") inner = `<b class="w" style="--len:${longest(n.text)}">${esc(n.text)}</b>${n.meaning ? `<span class="sub">${esc(n.meaning)}</span>` : '<span class="miss" aria-label="Sin significado"></span>'}`;
     else if (n.type === "personaje") inner = `<b>${esc(n.text)}</b>${n.relation ? `<span class="sub">${this.underline(n.relation, { tap: false })}</span>` : ""}`;
     else if (n.type === "idea") inner = `<span class="quote">${this.underline(n.text, { tap: false })}</span>`;
     else inner = `<b>${esc(n.text)}</b><span class="sub ${n.meaning ? "" : "pending"}">${n.meaning ? "Investigado" : "Por investigar"}</span>`;
@@ -128,18 +131,20 @@ class App {
     const rae = `<a class="link" href="https://dle.rae.es/${encodeURIComponent(n.text.toLowerCase())}" target="_blank" rel="noopener">Buscar en la RAE</a>`;
     let body;
     if (n.type === "palabra") {
-      body = `<h2 class="pop-word">${esc(n.text)}</h2>${n.context ? `<div class="pop-part"><span class="muted">Donde la encontraste</span><q>${this.context(n)}</q></div>` : ""}
+      body = `<h2 class="pop-word" style="--len:${longest(n.text)}">${esc(n.text)}</h2>${usefulContext(n) ? `<div class="pop-part"><span class="muted">Donde la encontraste</span><q>${this.context(n)}</q></div>` : ""}
         <div class="pop-part"><span class="muted">Significado</span>${n.meaning ? `<p>${esc(n.meaning)}</p>` : `<p class="pending">Todavía no le pones significado.</p>${rae}`}</div>`;
     } else if (n.type === "personaje") {
-      body = `<h2 class="pop-word">${esc(n.text)}</h2>${n.relation ? `<div class="pop-part"><span class="muted">Relación o papel</span><p>${this.underline(n.relation)}</p></div>` : ""}${n.context ? `<div class="pop-part"><span class="muted">Quién es</span><p>${this.underline(n.context)}</p></div>` : ""}`;
+      body = `<h2 class="pop-word" style="--len:${longest(n.text)}">${esc(n.text)}</h2>${n.relation ? `<div class="pop-part"><span class="muted">Relación o papel</span><p>${this.underline(n.relation)}</p></div>` : ""}${n.context ? `<div class="pop-part"><span class="muted">Quién es</span><p>${this.underline(n.context)}</p></div>` : ""}`;
     } else if (n.type === "idea") {
       body = `<blockquote class="pop-quote">${this.underline(n.text)}</blockquote>`;
     } else {
-      body = `<h2 class="pop-word">${esc(n.text)}</h2><div class="pop-part"><span class="muted">Lo que encontraste</span>${n.meaning ? `<p>${this.underline(n.meaning)}</p>` : '<p class="pending">Todavía por investigar.</p>'}</div>`;
+      body = `<h2 class="pop-word" style="--len:${longest(n.text)}">${esc(n.text)}</h2><div class="pop-part"><span class="muted">Lo que encontraste</span>${n.meaning ? `<p>${this.underline(n.meaning)}</p>` : '<p class="pending">Todavía por investigar.</p>'}</div>`;
     }
     const foot = [b?.title, n.page && `página ${n.page}`].filter(Boolean).join(", ");
     const pop = document.createElement("dialog");
     pop.className = "pop note-pop";
+    // Nombre de la ventana: la palabra o el nombre; en una idea, su tipo.
+    pop.setAttribute("aria-label", n.type === "idea" ? "Idea o cita" : n.text);
     pop.innerHTML = `<div class="stack" data-words><div class="sheet-head"><span class="muted">${{ palabra: "Palabra nueva", idea: "Idea o cita", personaje: "Personaje", investigar: "Por investigar" }[n.type]}</span><button type="button" class="icon-btn plain" data-pop="close" aria-label="Cerrar">${icon("cerrar", 22)}</button></div>
       ${body}<p class="meaning-box" hidden></p>${foot ? `<p class="muted small">${esc(foot)}</p>` : ""}
       <div class="row two"><button type="button" class="btn outline" data-pop="edit">Editar</button>${n.type === "palabra" || n.type === "idea" ? `<button type="button" class="btn primary" data-pop="share">${icon("compartir", 20)} Compartir</button>` : ""}</div></div>`;
@@ -158,24 +163,6 @@ class App {
     pop.showModal();
   }
 
-  noteRow(n, showBook) {
-    const b = this.store.book(n.bookId);
-    const foot = [showBook && b?.title, n.page && `página ${n.page}`].filter(Boolean).join(", ");
-    let body;
-    if (n.type === "palabra") {
-      const i = n.context.toLowerCase().indexOf(n.text.toLowerCase());
-      const q = i < 0 ? esc(n.context) : esc(n.context.slice(0, i)) + "<mark>" + esc(n.context.slice(i, i + n.text.length)) + "</mark>" + esc(n.context.slice(i + n.text.length));
-      body = `<h3>${esc(n.text)}</h3>${n.context ? `<q>${q}</q>` : ""}${n.meaning ? `<p>${esc(n.meaning)}</p>` : `<p class="pending">Significado pendiente <a href="https://dle.rae.es/${encodeURIComponent(n.text.toLowerCase())}" target="_blank" rel="noopener">Buscar en la RAE</a></p>`}`;
-    } else if (n.type === "personaje") {
-      body = `<h3>${esc(n.text)}</h3>${n.relation ? `<p class="pending">${esc(n.relation)}</p>` : ""}${n.context ? `<p>${esc(n.context)}</p>` : ""}`;
-    } else if (n.type === "idea") {
-      body = `<blockquote>${esc(n.text)}</blockquote>`;
-    } else {
-      body = `<h3>${esc(n.text)}</h3>${n.meaning ? `<p>${esc(n.meaning)}</p>` : '<p class="pending">Por investigar</p>'}`;
-    }
-    return `<li class="note"><div>${body}${foot ? `<p class="muted">${esc(foot)}</p>` : ""}</div><button class="icon-btn plain" data-action="note-form" data-id="${esc(n.id)}" aria-label="Editar nota">${icon("notas", 20)}</button></li>`;
-  }
-
   // ---------- eventos
   bind() {
     window.addEventListener("hashchange", () => this.route());
@@ -183,6 +170,11 @@ class App {
     document.addEventListener("keydown", () => { this.byKeyboard = true; }, true);
     document.addEventListener("pointerdown", () => { this.byKeyboard = false; }, true);
     this.store.onChange(() => this.render());
+    // Los bloques de notas recuerdan si estaban abiertos, para que no se cierren al guardar.
+    document.addEventListener("toggle", (e) => {
+      const k = e.target.dataset?.fold;
+      if (k) e.target.open ? this.ui.folds.add(k) : this.ui.folds.delete(k);
+    }, true);
     // Al tocar la portada de un libro, primero se abre como un libro de verdad.
     document.addEventListener("click", (e) => {
       const a = e.target.closest('a[href^="#/libro/"]');
@@ -208,6 +200,8 @@ class App {
     });
     document.addEventListener("input", (e) => {
       const id = e.target.id;
+      // Al corregir un campo con error, deja de marcarse como inválido.
+      if (e.target.getAttribute?.("aria-invalid")) { e.target.removeAttribute("aria-invalid"); e.target.removeAttribute("aria-describedby"); }
       if (id === "q-books") { this.ui.q = e.target.value; document.getElementById("results").innerHTML = this.views.biblioteca.results(); }
       if (id === "q-notes") { this.ui.nq = e.target.value; this.render(); }
       if (id === "share-color") this.share.setColor(e.target.value);
@@ -216,7 +210,11 @@ class App {
     });
     document.addEventListener("change", (e) => {
       const id = e.target.id;
-      if (id === "f-type") document.getElementById("type-fields").innerHTML = this.noteFields(e.target.value, new Note(), true);
+      if (id === "f-type") this.switchNoteType(e.target.value);
+      if (id === "f-status") {
+        const b = this.store.book(e.target.form.dataset.id);
+        if (b?.status === "leido" && e.target.value !== "leido") document.getElementById("f-current").value = this.reopenPage(b);
+      }
       if (id === "share-text") this.share.setText(e.target.value);
       if (id === "f-note-book") { this.ui.noteBook = e.target.value; this.render(); }
       if (id === "set-daily") this.store.setSettings({ dailyMinutes: num(e.target.value) || 30 });
@@ -230,7 +228,6 @@ class App {
     filter(d) { this.ui.filter = d.value; this.render(); },
     "note-type"(d) { this.ui.noteType = d.value; this.render(); },
     period(d) { this.ui.period = d.value; this.render(); },
-    palette(d) { this.store.setSettings({ palette: d.value }); this.themes.set({ palette: d.value }); this.render(); },
     mode(d) { this.store.setSettings({ mode: d.value }); this.themes.set({ mode: d.value }); this.render(); },
     close() { this.sheet.close(); },
 
@@ -241,6 +238,11 @@ class App {
       if (!id) return unread.length ? this.pickBook(unread) : this.actions["book-form"].call(this, {});
       this.sheet.close();
       const b = this.store.book(id);
+      // «Volver a leer» es siempre una relectura desde la página 0; las sesiones anteriores no se borran.
+      if (b.status === "leido") {
+        this.store.startReread(b, 0);
+        Object.assign(b, { finishedBy: null, pageBefore: null });
+      }
       if (b.status !== "leyendo") { b.status = "leyendo"; this.store.saveBook(b); }
       this.store.active = new ActiveSession({ bookId: id });
       this.store.save();
@@ -254,6 +256,8 @@ class App {
     sound(d) { this.store.setSettings({ sound: d.value === "on" }); if (d.value === "on") this.sound.flip(); this.render(); },
     "note-open"(d) { const n = this.store.notes.find((x) => x.id === d.id); if (n) this.notePop(n); },
     "note-missing"() { this.ui.noteMissing = !this.ui.noteMissing; this.render(); },
+    /** La ficha muestra las 3 sesiones más recientes; este botón despliega o recoge las demás. */
+    "all-sessions"(d) { this.ui.allSessions = this.ui.allSessions === d.id ? null : d.id; this.render(); },
     "teaser-next"(d) { this.ui.bubble[d.id] = (this.ui.bubble[d.id] ?? 0) + 1; this.render(); },
     "word-meaning"(d, el) {
       const n = this.store.notes.find((x) => x.id === d.id), box = el.closest("[data-words]")?.querySelector(".meaning-box");
@@ -349,7 +353,11 @@ class App {
     },
     "load-sample"() {
       if (this.store.book(SAMPLE.books[0].id)) return this.toast.show("El ejemplo ya está cargado.");
-      this.store.restore({ book: new Book(SAMPLE.books[0]), sessions: SAMPLE.sessions.map((s) => new Session(s)), notes: SAMPLE.notes.map((n) => new Note(n)) });
+      // Las fechas del ejemplo se corren para que su última sesión sea de ayer: así no envejece.
+      const last = fromDay(SAMPLE.sessions.map((s) => s.day).sort().at(-1)), yesterday = addDays(fromDay(toDay()), -1);
+      const shift = Math.round((yesterday - last) / 864e5); // redondeo: un cambio de horario no corre un día
+      const moved = (day) => toDay(addDays(fromDay(day), shift));
+      this.store.restore({ book: new Book(SAMPLE.books[0]), sessions: SAMPLE.sessions.map((s) => new Session({ ...s, day: moved(s.day) })), notes: SAMPLE.notes.map((n) => new Note(n)) });
       for (const b of SAMPLE.books.slice(1)) if (!this.store.book(b.id)) this.store.saveBook(new Book(b));
       // Mismo orden que en el diseño: Meditaciones primero.
       SAMPLE.books.forEach((b, i) => { const x = this.store.book(b.id); if (x) x.createdAt = Date.now() - i * 1000; });
@@ -368,7 +376,13 @@ class App {
       this.sheet.open(`<div class="sheet">${this.sheetHead("¿Borrar todo?")}<p>Se borran tus libros, sesiones y notas de este teléfono. No se puede deshacer.</p>
         <div class="row two"><button class="btn outline" data-action="close">Cancelar</button><button class="btn danger" data-action="confirm-clear">Borrar todo</button></div></div>`);
     },
-    "confirm-clear"() { this.store.clear(); this.sheet.close(); this.go("#/inicio"); this.toast.show("Se borraron todos los datos."); },
+    // Tras borrar todo se vuelve a empezar: también se pide de nuevo el nombre.
+    // (Se abre cuando la hoja de confirmación termina de cerrarse, que llega después.)
+    "confirm-clear"() {
+      this.store.clear();
+      this.sheet.dialog.addEventListener("close", () => this.profileForm(true), { once: true });
+      this.sheet.close(); this.go("#/inicio"); this.toast.show("Se borraron todos los datos.");
+    },
   };
 
   // ---------- formularios
@@ -377,16 +391,27 @@ class App {
   }
 
   sheetFoot(kind, id) {
-    return `<p class="error" id="f-error" hidden></p><div class="row between"><button type="submit" class="btn primary">Guardar</button>${id ? `<button type="button" class="link danger-text" data-action="remove" data-kind="${kind}" data-id="${esc(id)}">Eliminar</button>` : ""}</div>`;
+    return `<p class="error" id="f-error" role="alert"></p><div class="row between"><button type="submit" class="btn primary">Guardar</button>${id ? `<button type="button" class="link danger-text" data-action="remove" data-kind="${kind}" data-id="${esc(id)}">Eliminar</button>` : ""}</div>`;
   }
 
-  error(text) {
-    const el = document.getElementById("f-error");
-    if (el) { el.textContent = text; el.hidden = false; }
+  /**
+   * Muestra un error y lo anuncia: el párrafo es role="alert" y está siempre presente (vacío no se ve).
+   * Si se indica el campo, queda marcado como inválido, descrito por el error y con el foco.
+   */
+  /** Muestra un error, marca el campo como inválido, lo une al mensaje y lo enfoca. */
+  error(text, fieldId, errorId = "f-error") {
+    const el = document.getElementById(errorId), field = fieldId && document.getElementById(fieldId);
+    if (el) el.textContent = text;
+    if (field) { field.setAttribute("aria-invalid", "true"); field.setAttribute("aria-describedby", errorId); field.focus(); }
   }
 
   bookSelect(value) {
     return `<label>Libro<select id="f-book" name="bookId" required>${options(Object.fromEntries(this.store.books.map((b) => [b.id, b.title])), value ?? this.store.currentBook()?.id)}</select></label>`;
+  }
+
+  /** Si el libro ya se sabe (desde su ficha, la lectura o al editar), no se pregunta: solo se nombra. */
+  bookField(fixed, value) {
+    return fixed ? `<input type="hidden" name="bookId" value="${esc(fixed.id)}">` : this.bookSelect(value);
   }
 
   /** Nombre y apodo. Se pide al abrir la app por primera vez y se cambia en Ajustes. */
@@ -397,7 +422,7 @@ class App {
       <label>Nombre<input id="f-name" name="name" autocomplete="given-name" required value="${esc(p.name ?? "")}"></label>
       <label>¿Cómo te gusta que te digan?<input id="f-nick" name="nick" placeholder="Tu apodo" value="${esc(p.nick ?? "")}"></label>
       <p class="muted">Así te saludaremos cada vez que abras Sylaba.</p>
-      <p class="error" id="f-error" hidden></p><button type="submit" class="btn primary wide">${first ? "Empezar" : "Guardar"}</button></form>`,
+      <p class="error" id="f-error" role="alert"></p><button type="submit" class="btn primary wide">${first ? "Empezar" : "Guardar"}</button></form>`,
       // Si cierra sin llenar, no se vuelve a preguntar. Puede hacerlo después en Ajustes.
       () => { if (!this.store.settings.profile) this.store.setSettings({ profile: { name: "", nick: "" } }); });
   }
@@ -427,10 +452,18 @@ class App {
       try {
         this.editingCover = await shrinkImage(photo.files[0]);
         this.previewCover();
-      } catch { this.error("No se pudo leer esa foto. Prueba con otra."); }
+      } catch { this.error("No se pudo leer esa foto. Prueba con otra.", "f-photo"); }
     });
     document.getElementById("f-find")?.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); this.searchBook(); } });
     this.actions["drop-cover"] = () => { this.editingCover = null; this.previewCover(); };
+  }
+
+  /**
+   * Página al pasar un libro de Leído a otro estado desde Editar. Si se marcó como leído a mano, la página en la que iba;
+   * si se terminó leyendo, es una relectura y empieza en 0. Las sesiones no se borran.
+   */
+  reopenPage(b) {
+    return b.finishedBy === "lectura" ? 0 : b.pageBefore ?? this.store.currentPage(b);
   }
 
   previewCover() {
@@ -485,11 +518,12 @@ class App {
   notFound() {
     const pop = document.createElement("dialog");
     pop.className = "pop";
+    pop.setAttribute("aria-labelledby", "isbn-title");
     pop.innerHTML = `<form class="stack" method="dialog" id="isbn-form">
-      <div class="sheet-head"><h2>¿No está tu libro?</h2><button type="button" class="icon-btn plain" data-pop="close" aria-label="Cerrar">${icon("cerrar", 22)}</button></div>
+      <div class="sheet-head"><h2 id="isbn-title">¿No está tu libro?</h2><button type="button" class="icon-btn plain" data-pop="close" aria-label="Cerrar">${icon("cerrar", 22)}</button></div>
       <p>Prueba con el ISBN. Está en la contraportada, junto al código de barras, o en las primeras páginas.</p>
       <div class="row"><input id="f-isbn" inputmode="numeric" placeholder="978…" aria-label="ISBN" autocomplete="off"><button class="btn small primary" value="isbn">Buscar</button></div>
-      <p class="error" id="isbn-error" hidden>Ese no parece un ISBN. Tiene 10 o 13 cifras.</p>
+      <p class="error" id="isbn-error" role="alert"></p>
       <div class="or"><span>o</span></div>
       <button type="button" class="btn outline" data-pop="manual">Agregarlo a mano</button>
       <p class="muted">Si quieres que otros lectores lo encuentren, puedes <a class="link" href="https://openlibrary.org/books/add" target="_blank" rel="noopener">sumarlo a Open Library</a>, el catálogo libre que usa Sylaba.</p>
@@ -503,7 +537,11 @@ class App {
     });
     pop.querySelector("form").addEventListener("submit", (e) => {
       const isbn = asIsbn(pop.querySelector("#f-isbn").value);
-      if (!isbn) { e.preventDefault(); pop.querySelector("#isbn-error").hidden = false; return; }
+      if (!isbn) {
+        e.preventDefault();
+        this.error("Ese no parece un ISBN. Tiene 10 o 13 cifras.", "f-isbn", "isbn-error");
+        return;
+      }
       document.getElementById("f-find").value = isbn;
       this.searchBook();
     });
@@ -513,8 +551,9 @@ class App {
   sessionForm(id, bookId) {
     if (!this.store.books.length) return this.bookForm();
     const s = this.store.sessions.find((x) => x.id === id) ?? new Session();
+    const fixed = this.store.book(s.bookId ?? bookId);
     this.sheet.open(`<form data-form="session" data-id="${esc(id ?? "")}" class="sheet">${this.sheetHead(id ? "Editar sesión" : "Registrar sesión")}
-      ${this.bookSelect(s.bookId ?? bookId)}
+      ${fixed ? `<p class="muted sheet-sub">En ${esc(fixed.title)}</p>` : ""}${this.bookField(fixed)}
       <div class="row two"><label>Fecha<input id="f-day" name="day" type="date" required max="${toDay()}" value="${s.day}"></label>
         <label>Momento<select id="f-moment" name="moment">${options({ "": "Sin indicar", madrugada: "Madrugada", mañana: "Mañana", tarde: "Tarde", noche: "Noche" }, s.moment)}</select></label>
         <label>Páginas leídas<input id="f-pages-read" name="pages" type="number" inputmode="numeric" min="0" required value="${id ? s.pages : ""}"></label>
@@ -543,29 +582,56 @@ class App {
     if (!this.store.books.length) return this.bookForm();
     const n = this.store.notes.find((x) => x.id === id) ?? new Note({ type: type || this.ui.noteType });
     // Desde un libro o desde la lectura, la nota es de ese libro: no se pregunta.
-    const fixed = this.store.book(bookId ?? (this.store.active && document.body.dataset.view === "leer" ? this.store.active.bookId : null));
+    const fixed = this.store.book(n.bookId ?? bookId ?? (this.store.active && document.body.dataset.view === "leer" ? this.store.active.bookId : null));
     this.sheet.open(`<form data-form="note" data-id="${esc(id ?? "")}" class="sheet">${this.sheetHead(id ? "Editar nota" : "Anotar")}
       ${fixed ? `<p class="muted sheet-sub">En ${esc(fixed.title)}</p>` : ""}
       ${id ? `<input type="hidden" name="type" value="${n.type}">` : `<label>Tipo<select id="f-type" name="type">${options({ palabra: "Palabra nueva", idea: "Idea o cita", personaje: "Personaje", investigar: "Por investigar" }, n.type)}</select></label>`}
       <div id="type-fields" class="stack">${this.noteFields(n.type, n, !id)}</div>
-      ${fixed ? `<input type="hidden" name="bookId" value="${esc(fixed.id)}">` : this.bookSelect(n.bookId ?? this.store.currentBook()?.id)}
+      ${this.bookField(fixed)}
       <label>Página<input id="f-page" name="page" type="number" inputmode="numeric" min="0" value="${n.page ?? ""}"></label>
       ${this.sheetFoot("note", id)}</form>`);
+  }
+
+  /**
+   * Cambia los campos al elegir otro tipo de nota sin perder lo escrito: cada valor pasa al campo
+   * del mismo nombre y, si el tipo nuevo no lo tiene, al texto principal (la frase o la idea).
+   */
+  switchNoteType(type) {
+    const box = document.getElementById("type-fields");
+    const was = Object.fromEntries(["text", "context", "meaning", "relation"].map((k) => [k, box.querySelector(`[name=${k}]`)?.value.trim() ?? ""]));
+    box.innerHTML = this.noteFields(type, new Note(), true);
+    const main = box.querySelector(type === "palabra" ? "[name=context]" : "[name=text]");
+    const left = [];
+    for (const [k, v] of Object.entries(was)) {
+      if (!v) continue;
+      // En una palabra nueva, un texto con espacios es la frase, no la palabra.
+      const field = type === "palabra" && k === "text" && /\s/.test(v) ? null : box.querySelector(`[name=${k}]`);
+      if (field && !field.value) field.value = v; else left.push(v);
+    }
+    // Lo que no tiene campo propio se suma al principal, sin borrar lo que ya tenía.
+    if (left.length && main) main.value = [main.value, ...left].filter(Boolean).join(main.tagName === "TEXTAREA" ? "\n" : " ");
+    if (type === "palabra") this.chips();
   }
 
   /** Las palabras guardadas que aparecen en un texto, como botones para ver su significado. */
   wordsIn(text) {
     const found = new Map();
-    this.words().replace(esc(text ?? ""), (shown, n) => { found.set(n.id, this.wordButton(n, shown)); return shown; });
+    this.words().replace(text, (shown, n) => { found.set(n.id, this.wordButton(n, shown)); return ""; });
     return found.size ? `<div class="words-in" data-words><span class="muted">Tus palabras aquí:</span> ${[...found.values()].join(" ")}<p class="meaning-box" hidden></p></div>` : "";
+  }
+
+  /** Palabras nuevas de la ficha: las marcadas y la escrita, sin repetir aunque cambien mayúsculas. */
+  newWords(marks, typed) {
+    const seen = new Map();
+    for (const w of [...(marks ?? "").split("|"), (typed ?? "").trim()]) if (w && !seen.has(lower(w))) seen.set(lower(w), w);
+    return [...seen.values()];
   }
 
   /** El significado se pide si se guarda una sola palabra; con varias se agrega después. */
   meaningField() {
     const field = document.getElementById("meaning-field"), many = document.getElementById("meaning-many");
     if (!field) return;
-    const marks = document.getElementById("f-marks").value.split("|").filter(Boolean), typed = document.getElementById("f-text").value.trim();
-    const count = new Set([...marks, typed].filter(Boolean).map((w) => w.toLowerCase())).size;
+    const count = this.newWords(document.getElementById("f-marks").value, document.getElementById("f-text").value).length;
     field.hidden = count > 1;
     many.hidden = count <= 1;
   }
@@ -585,14 +651,18 @@ class App {
       const id = form.dataset.id, b = this.store.book(id) ?? new Book();
       const pages = num(v.pages);
       let current = num(v.current) ?? 0;
+      // De Leído a otro estado tras terminarlo leyendo: empieza una relectura (la página se fija abajo).
+      if (b.status === "leido" && v.status !== "leido" && b.finishedBy === "lectura") this.store.startReread(b, 0);
+      if (v.status === "leido" && b.status !== "leido") Object.assign(b, { finishedBy: "mano", pageBefore: current });
+      if (v.status !== "leido") Object.assign(b, { finishedBy: null, pageBefore: null });
       if (v.status === "leido" && pages) current = Math.max(current, pages);
-      const readInApp = this.store.currentPage({ ...b, startPage: 0 });
       if (this.editingCover !== b.cover || (b.cover && b.tone?.v !== 3)) b.tone = await this.toneReader.fromImage(this.editingCover);
       const synopsis = v.synopsis.trim();
       // Si la persona cambió el texto que llegó solo, la sinopsis ya es suya.
       const source = this.autoSynopsis?.text.trim() === synopsis ? this.autoSynopsis.source : synopsis === b.synopsis ? b.synopsisSource : null;
       this.autoSynopsis = null;
-      Object.assign(b, { title: v.title.trim(), author: v.author.trim(), synopsis, synopsisSource: source, pages, status: v.status, cover: this.editingCover, startPage: current - readInApp });
+      Object.assign(b, { title: v.title.trim(), author: v.author.trim(), synopsis, synopsisSource: source, pages, status: v.status, cover: this.editingCover });
+      this.store.setCurrentPage(b, current);
       this.store.saveBook(b);
       this.sheet.close();
       if (!id) this.go(`#/libro/${b.id}`);
@@ -617,7 +687,7 @@ class App {
       const s = new Session({ bookId: b.id, day: toDay(start), moment: momentOf(start), pages: Math.max(0, num(v.to) - from), minutes: Math.max(1, Math.round(a.elapsed / 60000)), note: v.note.trim() });
       this.store.active = null;
       this.store.sessions.push(s);
-      if (b.pages && num(v.to) >= b.pages) b.status = "leido";
+      if (b.pages && num(v.to) >= b.pages) Object.assign(b, { status: "leido", finishedBy: "lectura", pageBefore: null });
       this.store.save();
       if (this.nextBook && this.store.book(this.nextBook)) {
         const next = this.store.book(this.nextBook);
@@ -633,14 +703,14 @@ class App {
       const id = form.dataset.id, base = this.store.notes.find((x) => x.id === id) ?? new Note();
       const common = { type: v.type, bookId: v.bookId, page: num(v.page) || null, context: (v.context ?? "").trim(), meaning: (v.meaning ?? "").trim(), relation: (v.relation ?? "").trim() };
       if (v.type === "palabra" && !id) {
-        const words = [...new Set([...(v.marks ?? "").split("|"), (v.text ?? "").trim()].filter(Boolean))];
-        if (!words.length) return this.error("Toca una palabra de la frase o escríbela.");
+        const words = this.newWords(v.marks, v.text);
+        if (!words.length) return this.error("Toca una palabra de la frase o escríbela.", "f-context");
         if (words.length > 1) common.meaning = "";
         words.forEach((w, i) => this.store.notes.push(new Note({ ...common, text: w[0].toUpperCase() + w.slice(1), createdAt: Date.now() + i })));
         this.store.save();
         this.toast.show(plural(words.length, "palabra guardada.", "palabras guardadas."));
       } else {
-        if (!(v.text ?? "").trim()) return this.error("Escribe algo antes de guardar.");
+        if (!(v.text ?? "").trim()) return this.error("Escribe algo antes de guardar.", "f-text");
         Object.assign(base, common, { text: v.text.trim() });
         this.store.saveItem("notes", base);
         this.toast.show("Nota guardada.");
@@ -681,10 +751,10 @@ class App {
   }
 
   /** Buscador de las palabras guardadas. Se rehace solo cuando cambian las palabras. */
+  /** Buscador de palabras guardadas. Se arma de nuevo solo cuando se guardó algo, no en cada texto. */
   words() {
-    const list = this.store.notes.filter((n) => n.type === "palabra");
-    const key = list.map((n) => n.id + n.text).join("|");
-    if (this.wordsKey !== key) { this.wordsKey = key; this.wordMatcher = new WordMatcher(list); }
+    const key = `${this.store.rev ?? 0}:${this.store.notes.length}`;
+    if (this.wordsKey !== key) { this.wordsKey = key; this.wordMatcher = new WordMatcher(this.store.notes); }
     return this.wordMatcher;
   }
 
@@ -695,9 +765,9 @@ class App {
    * self: la nota de la que viene el texto; su propia palabra se resalta en vez de subrayarse.
    */
   underline(text, { tap = true, self = null } = {}) {
-    return this.words().replace(esc(text), (shown, n) => {
-      if (self && n.text.toLocaleLowerCase("es") === self.text.toLocaleLowerCase("es")) return `<mark>${shown}</mark>`;
-      return tap ? this.wordButton(n, shown) : `<span class="word-mark">${shown}</span>`;
+    return this.words().replace(text, (shown, n) => {
+      if (self && lower(n.text) === lower(self.text)) return `<mark>${esc(shown)}</mark>`;
+      return tap ? this.wordButton(n, shown) : `<span class="word-mark">${esc(shown)}</span>`;
     });
   }
 
@@ -725,12 +795,12 @@ class App {
       ? `Ya sumaste ${words.length} palabras nuevas con este libro, la última fue ${this.wordButton(words[0])}. ¿Cuál será la siguiente?`
       : `Hace poco descubriste ${this.wordButton(words[0])}. Fíjate si vuelve a aparecer hoy.`);
     // Dos palabras anteriores con la frase donde aparecieron, para recordarlas.
-    for (const w of words.slice(1).filter((n) => n.context).slice(0, 2)) {
+    for (const w of words.slice(1).filter(usefulContext).slice(0, 2)) {
       out.push(`¿Recuerdas ${this.wordButton(w)}? La encontraste en «${this.context({ ...w, context: short(w.context, 110) })}».`);
     }
     // Hasta tres personajes: primero los que tienen palabras guardadas en su descripción.
-    const w = this.words(), withWords = (p) => (w.has(p.relation) ? 0 : 1);
-    for (const p of [...people].sort((x, y) => withWords(x) - withWords(y)).slice(0, 3)) {
+    const w = this.words(), first = people.filter((p) => w.has(p.relation));
+    for (const p of [...first, ...people.filter((p) => !first.includes(p))].slice(0, 3)) {
       const rel = p.relation ? `, ${this.underline(p.relation.charAt(0).toLowerCase() + p.relation.slice(1))},` : "";
       out.push(`${esc(p.text)}${rel} sigue en la historia. ¿Qué papel tendrá en las páginas de hoy?`);
     }
@@ -754,8 +824,9 @@ class App {
       if (recaps[i]) mixed.push(recaps[i]);
       if (facts[i]) mixed.push(facts[i]);
     }
-    const mine = (it) => it.html.includes('class="word"');
-    const items = [...mixed.filter(mine), ...mixed.filter((it) => !mine(it))];
+    // Primero las burbujas con palabras guardadas (llevan el botón de wordButton()).
+    const mine = mixed.filter((it) => it.html.includes('data-action="word-meaning"'));
+    const items = [...mine, ...mixed.filter((it) => !mine.includes(it))];
     if (!items.length) return "";
     const it = items[(this.ui.bubble[b.id] ?? 0) % items.length];
     return `<aside class="teaser ${it.kind}" data-words aria-live="polite">

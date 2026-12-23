@@ -11,6 +11,9 @@ export const fromDay = (day) => {
   return new Date(y, m - 1, d);
 };
 
+/** La misma fecha n días después (o antes, con n negativo), en hora local. */
+export const addDays = (d, n) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n);
+
 export const STATUS = { leyendo: "Leyendo", pendiente: "Pendiente", leido: "Leído" };
 
 export class Book {
@@ -28,6 +31,11 @@ export class Book {
     this.synopsisSource = data.synopsisSource ?? null; // "Wikipedia" si la sinopsis llegó sola
     this.status = data.status ?? "leyendo";
     this.startPage = data.startPage ?? 0; // página en la que iba antes de usar la app
+    // Cómo se terminó: "mano" (marcado como leído, con la página en la que iba) o "lectura" (llegó al final).
+    this.finishedBy = data.finishedBy ?? null;
+    this.pageBefore = data.pageBefore ?? null;
+    // Relecturas: desde cuándo (at) y desde qué página (start). Las sesiones anteriores son la lectura pasada.
+    this.rereads = data.rereads ?? [];
     this.createdAt = data.createdAt ?? Date.now();
   }
 }

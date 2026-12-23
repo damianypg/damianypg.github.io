@@ -1,16 +1,12 @@
-import { STATUS, NOTE_TYPES, toDay, fromDay } from "./models.js";
+import { STATUS, NOTE_TYPES, toDay } from "./models.js";
 import { Stats, WORD_DAYS } from "./stats.js";
-import { esc, plural, formatMinutes, formatClock, icon, cover, LOGO } from "./ui.js";
+import { esc, plural, formatMinutes, formatClock, icon, cover, LOGO, dayLabel, longest } from "./ui.js";
 import { toneStyle } from "./cover-tone.js";
+import { usefulContext } from "./words.js";
 
+/** Páginas en un día desde las que el calendario pasa al segundo y al tercer tono. */
+const HEAT = [15, 40];
 const MOMENTS = { "": "Sin indicar", madrugada: "Madrugada", mañana: "Mañana", tarde: "Tarde", noche: "Noche" };
-
-const dayLabel = (day) => {
-  const today = toDay(), d = fromDay(day);
-  if (day === today) return "Hoy";
-  if (day === toDay(new Date(Date.now() - 864e5))) return "Ayer";
-  return d.toLocaleDateString("es", { day: "numeric", month: "long", year: day.slice(0, 4) === today.slice(0, 4) ? undefined : "numeric" });
-};
 
 const tabs = (action, options, current) =>
   `<div class="tabs" role="group">${Object.entries(options)
@@ -29,11 +25,14 @@ const progressBar = (store, book, light = false) => {
   return `<div class="bar ${light ? "bar-light" : ""}" role="progressbar" aria-valuenow="${Math.round(pct)}" aria-valuemin="0" aria-valuemax="100" aria-label="Avance del libro"><span style="width:${pct}%"></span></div><p class="muted">Página ${p} de ${book.pages}</p>`;
 };
 
-/** Barras de páginas, con el día récord marcado en otro color. */
-const chart = (series) => {
+/**
+ * Barras de páginas. Solo el día del récord personal (record) lleva otro color; el mejor día
+ * de la semana ya tiene su aviso debajo. En el año cada barra es un mes, así que no se marca.
+ */
+const chart = (series, record = null) => {
   const max = Math.max(1, ...series.map((x) => x.value));
   const dense = series.length > 12;
-  const top = Math.max(...series.map((x) => x.value));
+  const top = record;
   const desc = series.map((x) => `${x.name} ${x.value}`).join(", ");
   return `<figure class="chart ${dense ? "dense" : ""}" role="img" aria-label="Páginas leídas: ${esc(desc)}">
     <div class="cols">${series
@@ -100,7 +99,7 @@ export class HomeView extends View {
 
     return `<section class="hero" style="${book ? this.tone(book) : ""}">
       <div class="hero-top">${LOGO}${streak.days ? `<span class="streak">${icon("llama", 18)} ${plural(streak.days, "día", "días")}</span>` : ""}<a class="icon-btn" href="#/ajustes" aria-label="Ajustes">${icon("ajustes")}</a></div>
-      <div class="hello">${hello}<h2 class="ask">${active ? "Tienes una lectura en curso" : book ? "¿Qué vamos a leer hoy?" : "Terminaste todo tu estante"}</h2></div>
+      <div class="hello">${hello}<p class="ask">${active ? "Tienes una lectura en curso" : book ? "¿Qué vamos a leer hoy?" : "Terminaste todo tu estante"}</p></div>
       ${book ? `<a class="hero-book" href="#/libro/${esc(book.id)}">${cover(book, "l")}<div class="hero-info"><p class="muted">${book.status === "leyendo" ? (s.sessions.some((x) => x.bookId === book.id) ? "Lo vas leyendo" : "Por empezar") : "Pendiente"}</p><h1>${esc(book.title)}</h1><p class="muted one-line">${esc(book.author)}</p>${progressBar(s, book, true)}</div></a>`
         : `<p>Agrega el próximo libro que quieras leer.</p>`}
       ${!active && list.length > 1 ? `<div class="picker" role="group" aria-label="Elegir otro libro">${list.slice(0, 8).map((b) => `<button type="button" data-action="home-pick" data-id="${esc(b.id)}" aria-pressed="${b.id === book?.id}" aria-label="${esc(b.title)}">${cover(b, "xs")}</button>`).join("")}</div>` : ""}
@@ -114,7 +113,7 @@ export class HomeView extends View {
         <ol class="week" aria-label="Días de esta semana">${week.map((d, i) => `<li class="${d.read ? "on" : ""} ${d.today ? "today" : ""}" aria-label="${d.date.toLocaleDateString("es", { weekday: "long" })}${d.read ? ", leíste" : ""}">${"LMXJVSD"[i]}</li>`).join("")}</ol>
         <p class="muted">${readThisWeek >= WORD_DAYS ? "Seis días de lectura esta semana." : `Faltan ${plural(missing, "día", "días")} para formar una palabra.`}${goal ? ` Meta: ${weekPages} de ${goal} páginas.` : ""}</p>
       </section>
-      ${review ? `<a class="card review" href="#/notas"><span class="muted">Palabra para repasar</span><h3>${esc(review.text)}</h3>${review.meaning ? `<p>${esc(review.meaning)}</p>` : review.context ? `<q>${this.app.context(review, { tap: false })}</q>` : ""}</a>` : ""}
+      ${review ? `<button type="button" class="card review" data-action="note-open" data-id="${esc(review.id)}"><span class="muted">Palabra para repasar</span><h3>${esc(review.text)}</h3>${review.meaning ? `<p>${esc(review.meaning)}</p>` : usefulContext(review) ? `<q>${this.app.context(review, { tap: false })}</q>` : ""}</button>` : ""}
       ${recent.length ? `<section><div class="row between"><h2>Última actividad</h2><a class="link" href="#/progreso">Ver progreso</a></div>
         <ul class="list">${recent.map((x) => this.app.sessionRow(x)).join("")}</ul></section>`
         : empty("Aún no tienes lecturas", book ? "Toca Empezar a leer y Sylaba cronometra tu primera sesión. Aquí verás tu actividad." : "Agrega un libro para empezar.")}
@@ -158,7 +157,7 @@ export class BookView extends View {
     return `<section class="hero">
       <div class="hero-top"><a class="icon-btn" href="#/biblioteca" aria-label="Volver a la biblioteca">${icon("atras")}</a><span class="hero-actions"><button class="icon-btn" data-action="share-book" data-id="${esc(id)}" aria-label="Compartir">${icon("compartir", 20)}</button><button class="btn ghost small" data-action="book-form" data-id="${esc(id)}">Editar</button></span></div>
       <div class="hero-book">${cover(b, "l")}<div><p class="muted">${STATUS[b.status]}</p><h1>${esc(b.title)}</h1><p class="muted">${esc(b.author)}</p>${progressBar(s, b, true)}</div></div>
-      ${!s.active ? `<button class="btn primary wide" data-action="start" data-id="${esc(id)}">Empezar a leer</button>`
+      ${!s.active ? `<button class="btn primary wide" data-action="start" data-id="${esc(id)}">${b.status === "leido" ? "Volver a leer" : "Empezar a leer"}</button>`
         : s.active.bookId === id ? `<a class="btn primary wide" href="#/leer">Volver a la lectura</a>`
         : `<div class="other-reading"><p class="muted">Tienes abierta una lectura de ${esc(s.book(s.active.bookId)?.title ?? "otro libro")}.</p>
           <div class="row two"><a class="btn ghost" href="#/leer">Volver a la lectura</a><button class="btn primary" data-action="switch-book" data-id="${esc(id)}">Leer este</button></div></div>`}
@@ -170,12 +169,13 @@ export class BookView extends View {
         : `<button class="btn outline small" data-action="book-form" data-id="${esc(id)}" data-focus="f-synopsis">${icon("mas", 18)} Agregar sinopsis</button>`}</section>
       <section><div class="row between"><h2>Tu lectura</h2><button class="btn outline small" data-action="session-form" data-book="${esc(id)}">${icon("mas", 18)} Registrar sesión</button></div>${figures([["páginas", Stats.sum(sessions, "pages")], ["de lectura", Stats.sum(sessions, "minutes") ? formatMinutes(Stats.sum(sessions, "minutes")) : "–"], ["págs. por hora", pace ?? "–"]])}
         ${left > 0 && pace ? `<p>A tu ritmo te faltan unas ${formatMinutes((left / pace) * 60)} para terminarlo.</p>` : ""}
-        <ul class="list">${sessions.map((x) => this.app.sessionRow(x, false)).join("")}</ul>
+        <ul class="list">${(this.app.ui.allSessions === id ? sessions : sessions.slice(0, 3)).map((x) => this.app.sessionRow(x, false)).join("")}</ul>
+        ${sessions.length > 3 ? `<button type="button" class="link" data-action="all-sessions" data-id="${esc(id)}">${this.app.ui.allSessions === id ? "Ver menos" : `Ver todas (${sessions.length})`}</button>` : ""}
         ${sessions.length ? "" : '<p class="muted">¿Leíste sin cronómetro? Registra esa sesión y cuenta igual para tu racha.</p>'}</section>
       <section><div class="row between"><h2>Notas</h2><button class="btn outline small" data-action="note-form" data-book="${esc(id)}">${icon("mas", 18)} Anotar</button></div>
         ${notes.length ? `<div class="folds">${Object.entries(NOTE_TYPES).map(([k, t]) => {
           const list = notes.filter((n) => n.type === k);
-          return list.length ? `<details class="fold ${k}"><summary><span class="dot"></span>${t}<span class="count">${list.length}</span>${icon("abrir", 18)}</summary><ul class="tiles-notes ${k}">${list.map((n) => this.app.noteTile(n)).join("")}</ul></details>` : "";
+          return list.length ? `<details class="fold ${k}" data-fold="${k}" ${this.app.ui.folds.has(k) ? "open" : ""}><summary><span class="dot"></span>${t}<span class="count">${list.length}</span>${icon("abrir", 18)}</summary><ul class="tiles-notes ${k}">${list.map((n) => this.app.noteTile(n)).join("")}</ul></details>` : "";
         }).join("")}</div>` : empty("Sin notas", "Guarda palabras nuevas, ideas, personajes o temas por investigar.")}
       </section>
     </div>`;
@@ -197,7 +197,7 @@ export class ReaderView extends View {
       ${a.begun ? "" : (teaser = this.app.teaser(b))}
       <div class="ring ${a.goalReached ? "done" : ""}">
         <svg viewBox="0 0 286 286" aria-hidden="true"><circle class="track" cx="143" cy="143" r="133"/><circle id="ring-fill" class="fill" cx="143" cy="143" r="133" pathLength="1000" stroke-dasharray="0 1000"/></svg>
-        <div><span id="clock" role="timer" aria-live="off">${formatClock(a.elapsed)}</span><span class="muted">Meta de hoy: ${goal} min</span></div>
+        <div><span id="clock" role="timer" aria-live="off">${formatClock(a.elapsed)}</span><span class="muted goal">Meta de la sesión: <span class="nowrap">${goal} min</span></span></div>
       </div>
       ${teaser ? "" : `<p class="muted" id="reader-state">${state}</p>`}
       <div class="reader-actions">
@@ -221,7 +221,11 @@ export class ReaderView extends View {
     const text = formatClock(a.elapsed);
     if (el.textContent !== text) el.textContent = text;
     const fill = document.getElementById("ring-fill");
-    if (fill) fill.setAttribute("stroke-dasharray", `${Math.min(1000, (a.elapsed / goal) * 1000).toFixed(2)} 1000`);
+    if (fill) {
+      fill.setAttribute("stroke-dasharray", `${Math.min(1000, (a.elapsed / goal) * 1000).toFixed(2)} 1000`);
+      // En 00:00 el extremo redondeado dibujaba un punto: sin tiempo, el trazo no se ve.
+      fill.style.visibility = a.elapsed > 0 ? "" : "hidden";
+    }
   }
 }
 
@@ -251,7 +255,7 @@ export class NotesView extends View {
     const missing = type === "palabra" && this.app.ui.noteMissing;
     if (missing) list = list.filter((n) => !n.meaning);
     return `<div class="page">
-      <header class="top"><a class="icon-btn plain" href="#/notas" aria-label="Volver a Notas">${icon("atras")}</a><h1 class="book-title">${esc(b.title)}</h1><button class="btn primary small" data-action="note-form" data-book="${esc(b.id)}" data-type="${type}">Anotar</button></header>
+      <header class="top"><a class="icon-btn plain" href="#/notas" aria-label="Volver a Notas">${icon("atras")}</a><h1 class="book-title" style="--len:${longest(b.title)}">${esc(b.title)}</h1><button class="btn primary small" data-action="note-form" data-book="${esc(b.id)}" data-type="${type}">Anotar</button></header>
       ${types.length ? tabs("note-type", Object.fromEntries(types.map((k) => [k, `${NOTE_TYPES[k]} ${mine.filter((n) => n.type === k).length}`])), type) : ""}
       ${type === "palabra" && mine.some((n) => n.type === "palabra") ? `<div class="filters"><button type="button" class="pill" data-action="note-missing" aria-pressed="${missing}">Sin significado</button></div>` : ""}
       ${list.length ? `<ul class="tiles-notes ${type}">${list.map((n) => this.app.noteTile(n)).join("")}</ul>` : empty(missing ? "Todas tienen significado" : "Sin notas de este libro", missing ? "Buen trabajo." : "Toca Anotar para guardar la primera.")}
@@ -279,10 +283,11 @@ export class ProgressView extends View {
     const weeks = 12, start = new Date(), first = new Date(start.getFullYear(), start.getMonth(), start.getDate() - ((start.getDay() + 6) % 7) - 7 * (weeks - 1));
     const cells = Array.from({ length: weeks * 7 }, (_, i) => {
       const d = new Date(first.getFullYear(), first.getMonth(), first.getDate() + i), k = toDay(d), v = byDay.get(k);
-      const lvl = d > start ? "future" : v === undefined ? "" : v < 15 ? "l1" : v < 40 ? "l2" : "l3";
+      const lvl = d > start ? "future" : v === undefined ? "" : v < HEAT[0] ? "l1" : v < HEAT[1] ? "l2" : "l3";
       return `<i class="${lvl} ${k === toDay() ? "today" : ""}" title="${dayLabel(k)}: ${v ?? 0} páginas"></i>`;
     }).join("");
     const tile = (name, value, sub) => `<div class="tile"><span class="muted">${name}</span><b>${value}</b>${sub ? `<span class="muted">${sub}</span>` : ""}</div>`;
+    // El tiempo total solo se dice si todas las sesiones tienen minutos; si no, mezclaría páginas sin tiempo.
     const total = Stats.sum(this.store.sessions, "pages"), totalMin = Stats.sum(this.store.sessions, "minutes");
     return `<div class="page progress">
       <header class="top"><h1>Progreso</h1></header>
@@ -290,13 +295,14 @@ export class ProgressView extends View {
       <section class="period">
         <div class="headline"><span class="huge">${Stats.sum(list, "pages")}</span><span class="muted">páginas ${period === "semana" ? "esta semana" : period === "mes" ? "este mes" : "este año"}</span></div>
         ${list.length ? `<ul class="chips-stats"><li><b>${minutes ? formatMinutes(minutes) : "–"}</b> de lectura</li>${pace ? `<li><b>${pace}</b> págs. por hora</li>` : ""}<li><b>${list.length}</b> ${list.length === 1 ? "sesión" : "sesiones"}</li></ul>
-        ${chart(st.series(period))}` : empty(`Aún no hay lecturas ${period === "semana" ? "esta semana" : period === "mes" ? "este mes" : "este año"}`, "Cuando termines una sesión, aquí verás tus páginas día a día.")}
+        ${chart(st.series(period), period === "año" ? null : rec.bestDay?.[1])}` : empty(`Aún no hay lecturas ${period === "semana" ? "esta semana" : period === "mes" ? "este mes" : "este año"}`, "Cuando termines una sesión, aquí verás tus páginas día a día.")}
         ${period === "semana" && best ? `<div class="badge"><svg aria-hidden="true" viewBox="0 0 40 40"><circle cx="20" cy="20" r="19"/><path d="M9 13c5-1 9 0 11 3 2-3 6-4 11-3v13c-5-1-9 0-11 3-2-3-6-4-11-3z"/></svg><div><b>Tu mejor día: ${best.max} páginas</b><span>${best.day.name[0].toUpperCase() + best.day.name.slice(1)}${best.isRecord ? ", récord personal" : ""}</span></div></div>` : ""}
       </section>
       <section class="streaks"><h2>Constancia</h2>
         <div class="streak-row"><div><span class="big">${streak.days}</span><span class="muted">${streak.days === 1 ? "día" : "días"} de racha</span></div>
           <dl><div><dt>Mejor racha</dt><dd>${plural(st.bestStreak(), "día", "días")}</dd></div><div><dt>Palabras formadas</dt><dd>${st.wordsFormed()}</dd></div></dl></div>
         <div class="heat" role="img" aria-label="Días con lectura en las últimas ${weeks} semanas">${cells}</div>
+        <p class="heat-legend muted small"><span aria-hidden="true">Menos</span><i aria-hidden="true"></i><i class="l1" aria-hidden="true"></i><i class="l2" aria-hidden="true"></i><i class="l3" aria-hidden="true"></i><span aria-hidden="true">Más</span><span class="sr-only">Tonos del calendario: sin lectura, menos de ${HEAT[0]} páginas, de ${HEAT[0]} a ${HEAT[1] - 1} y ${HEAT[1]} o más.</span></p>
         <p class="muted small">Últimas ${weeks} semanas. ${streak.restThisWeek ? "Esta semana usaste tu día de descanso y la racha sigue." : "Un día de descanso por semana no rompe la racha."}</p>
       </section>
       ${this.store.sessions.length ? `<section><h2>Récords</h2>
@@ -306,7 +312,7 @@ export class ProgressView extends View {
           ${tile("Mejor ritmo", rec.fastest ? `${rec.fastest.pace}<small> págs./h</small>` : "–", rec.fastest ? dayLabel(rec.fastest.day) : "Desde sesiones de 10 min")}
           ${tile("Libros terminados", this.store.books.filter((b) => b.status === "leido").length)}
         </div>
-        <p class="muted small">En total leíste ${plural(total, "página", "páginas")}${totalMin ? ` en ${formatMinutes(totalMin)}` : ""}.</p>
+        <p class="muted small">En total leíste ${plural(total, "página", "páginas")}${totalMin && this.store.sessions.every((x) => x.minutes) ? ` en ${formatMinutes(totalMin)}` : ""}.</p>
       </section>` : ""}
     </div>`;
   }
@@ -314,15 +320,10 @@ export class ProgressView extends View {
 
 export class SettingsView extends View {
   render() {
-    const t = this.app.themes, set = this.store.settings;
+    const set = this.store.settings;
     return `<div class="page">
       <header class="top"><a class="icon-btn plain" href="#/inicio" aria-label="Volver a Inicio">${icon("atras")}</a><h1>Ajustes</h1><span></span></header>
       <section><h2>Tu perfil</h2><button class="row-btn" data-action="profile"><span><b>${esc(set.profile?.nick || "Sin apodo")}</b><span class="muted">${esc(set.profile?.name || "Agrega tu nombre")}</span></span>${icon("notas", 20)}</button></section>
-      <section><h2>Paleta de colores</h2><p class="muted">Todavía estamos eligiendo. Pruébalas y dinos cuál te gusta.</p>
-        <div class="palettes">${t.list.map((th) => {
-          const c = th.colors(t.resolvedMode);
-          return `<button type="button" data-action="palette" data-value="${th.key}" aria-pressed="${th.key === t.paletteKey}"><span class="sw">${["bg", "hero", "btn", "bar"].map((k) => `<i style="background:${c[k]}"></i>`).join("")}</span><b>${th.key}. ${esc(th.name)}</b></button>`;
-        }).join("")}</div></section>
       <section><h2>Modo</h2>${tabs("mode", { auto: "Automático", light: "Claro", dark: "Oscuro" }, set.mode)}<p class="muted">Automático sigue el ajuste de tu teléfono.</p></section>
       <section><h2>Sonidos</h2>${tabs("sound", { on: "Activados", off: "Apagados" }, set.sound === false ? "off" : "on")}<p class="muted">El de la página al abrir un libro y el aviso al cumplir tu meta.</p></section>
       <section><h2>Metas</h2><div class="row two">
