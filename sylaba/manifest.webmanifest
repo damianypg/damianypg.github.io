@@ -1,0 +1,16 @@
+{
+  "name": "Sylaba",
+  "short_name": "Sylaba",
+  "description": "Tu biblioteca, tus sesiones de lectura y tu progreso.",
+  "lang": "es",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#FFF2E5",
+  "theme_color": "#7A2E43",
+  "icons": [
+    { "src": "img/icon.svg", "sizes": "any", "type": "image/svg+xml" },
+    { "src": "img/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "img/apple-touch-icon.png", "sizes": "180x180", "type": "image/png" }
+  ]
+}
