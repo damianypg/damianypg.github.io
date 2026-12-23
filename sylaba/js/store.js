@@ -1,9 +1,9 @@
 import { Book, Session, Note, ActiveSession } from "./models.js";
-import { DEFAULT_PALETTE } from "./themes.js";
+import { PALETTES, DEFAULT_PALETTE } from "./themes.js";
 
 const KEY = "sylaba:v2";
 
-const DEFAULT_SETTINGS = { palette: "D", mode: "light", weeklyGoal: null, dailyMinutes: 30 };
+const DEFAULT_SETTINGS = { palette: DEFAULT_PALETTE, mode: "light", weeklyGoal: null, dailyMinutes: 30 };
 
 /**
  * Guarda todo en el navegador (localStorage).
@@ -23,7 +23,6 @@ export class Store {
       raw = null;
     }
     this.fromJSON(raw ?? {});
-    if (this.migrated) this.save();
   }
 
   fromJSON(raw) {
@@ -32,9 +31,8 @@ export class Store {
     this.notes = (raw.notes ?? []).map((n) => new Note(n));
     this.active = raw.active ? new ActiveSession(raw.active) : null;
     this.settings = { ...DEFAULT_SETTINGS, ...(raw.settings ?? {}) };
-    // Sylaba usa una sola paleta (D). Quien había probado otra (A, B o C) pasa a la D.
-    this.migrated = this.settings.palette !== DEFAULT_PALETTE;
-    this.settings.palette = DEFAULT_PALETTE;
+    // Una copia vieja o editada puede traer una paleta que ya no existe.
+    if (!Object.hasOwn(PALETTES, this.settings.palette)) this.settings.palette = DEFAULT_PALETTE;
   }
 
   toJSON() {

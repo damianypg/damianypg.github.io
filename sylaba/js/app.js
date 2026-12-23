@@ -228,6 +228,7 @@ class App {
     filter(d) { this.ui.filter = d.value; this.render(); },
     "note-type"(d) { this.ui.noteType = d.value; this.render(); },
     period(d) { this.ui.period = d.value; this.render(); },
+    palette(d) { this.store.setSettings({ palette: d.value }); this.themes.set({ palette: d.value }); this.render(); },
     mode(d) { this.store.setSettings({ mode: d.value }); this.themes.set({ mode: d.value }); this.render(); },
     close() { this.sheet.close(); },
 

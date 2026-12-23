@@ -320,10 +320,15 @@ export class ProgressView extends View {
 
 export class SettingsView extends View {
   render() {
-    const set = this.store.settings;
+    const t = this.app.themes, set = this.store.settings;
     return `<div class="page">
       <header class="top"><a class="icon-btn plain" href="#/inicio" aria-label="Volver a Inicio">${icon("atras")}</a><h1>Ajustes</h1><span></span></header>
       <section><h2>Tu perfil</h2><button class="row-btn" data-action="profile"><span><b>${esc(set.profile?.nick || "Sin apodo")}</b><span class="muted">${esc(set.profile?.name || "Agrega tu nombre")}</span></span>${icon("notas", 20)}</button></section>
+      <section><h2>Colores</h2>
+        <div class="palettes" role="group" aria-label="Colores de la app">${t.list.map((th) => {
+          const c = th.colors(t.resolvedMode);
+          return `<button type="button" data-action="palette" data-value="${th.key}" aria-pressed="${th.key === t.paletteKey}"><span class="sw" aria-hidden="true">${["bg", "hero", "btn", "bar"].map((k) => `<i style="background:${c[k]}"></i>`).join("")}</span><b>${esc(th.name)}</b></button>`;
+        }).join("")}</div></section>
       <section><h2>Modo</h2>${tabs("mode", { auto: "Automático", light: "Claro", dark: "Oscuro" }, set.mode)}<p class="muted">Automático sigue el ajuste de tu teléfono.</p></section>
       <section><h2>Sonidos</h2>${tabs("sound", { on: "Activados", off: "Apagados" }, set.sound === false ? "off" : "on")}<p class="muted">El de la página al abrir un libro y el aviso al cumplir tu meta.</p></section>
       <section><h2>Metas</h2><div class="row two">

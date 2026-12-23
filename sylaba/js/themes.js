@@ -9,6 +9,7 @@ export const PALETTES = {
     light: {
       acc: "#A83F5A", bar: "#52915B", bg: "#F6F8F3", btn: "#E88FA2", btnInk: "#0F1F17",
       c1: "#8FB793", c2: "#547A58", c3: "#1D4123", card: "#FFFFFF", cover: "#6E2F40",
+      field: "#7E8B80", // borde de campos: 3,3:1 sobre el fondo
       fab: "#1E3A2E", fabInk: "#FAF5EC", foil: "#EBD3A0", hero: "#1E3A2E", heroInk: "#F6F8F3",
       heroMut: "#C9D6C5", hi: "#E88FA2", hiInk: "#0F1F17", ink: "#0F1F17", line: "#DCE4D9",
       logo: "#E88FA2", mark: "#F6D3D8", markInk: "#0F1F17", medal: "#D9C7A3", medalInk: "#1E3A2E",
@@ -18,6 +19,7 @@ export const PALETTES = {
     dark: {
       acc: "#F0A0B0", bar: "#5C9B5E", bg: "#0F1F17", btn: "#E88FA2", btnInk: "#0F1F17",
       c1: "#2C5835", c2: "#6B9973", c3: "#AFE0B6", card: "#162A20", cover: "#6E2F40",
+      field: "#667C6D", // borde de campos: 3,8:1 sobre el fondo
       fab: "#8CA98C", fabInk: "#0F1F17", foil: "#EBD3A0", hero: "#1E3A2E", heroInk: "#F3EDDF",
       heroMut: "#C0CFBF", hi: "#E88FA2", hiInk: "#0F1F17", ink: "#F3EDDF", line: "#2D4738",
       logo: "#F0A0B0", mark: "#6B3A47", markInk: "#FCE6EA", medal: "#D9C7A3", medalInk: "#1E3A2E",
@@ -30,6 +32,7 @@ export const PALETTES = {
     light: {
       acc: "#A23A57", bar: "#4C8B55", bg: "#F4F2EA", btn: "#1F2A1F", btnInk: "#F4F2EA",
       c1: "#8FB793", c2: "#59805D", c3: "#284C2D", card: "#FFFFFF", cover: "#6E2F40",
+      field: "#7F867D", // borde de campos: 3,3:1 sobre el fondo
       fab: "#1F2A1F", fabInk: "#F4F2EA", foil: "#EBD3A0", hero: "#C8D6C3", heroInk: "#0B0F0D",
       heroMut: "#3F4C41", hi: "#CC6580", hiInk: "#0B0F0D", ink: "#0B0F0D", line: "#DEDFD2",
       logo: "#A23A57", mark: "#F4CFD6", markInk: "#0B0F0D", medal: "#1F2A1F", medalInk: "#D9C7A3",
@@ -39,6 +42,7 @@ export const PALETTES = {
     dark: {
       acc: "#F2A3B3", bar: "#5C9B5E", bg: "#0B0F0D", btn: "#F2A3B3", btnInk: "#0B0F0D",
       c1: "#3C5C3D", c2: "#80A380", c3: "#CBF0CB", card: "#141C17", cover: "#6E2F40",
+      field: "#637165", // borde de campos: 3,7:1 sobre el fondo
       fab: "#3E5A3F", fabInk: "#F1EADB", foil: "#EBD3A0", hero: "#1B2B21", heroInk: "#F1EADB",
       heroMut: "#B4C2B3", hi: "#F2A3B3", hiInk: "#0B0F0D", ink: "#F1EADB", line: "#28342C",
       logo: "#F2A3B3", mark: "#5C3640", markInk: "#FBE4E8", medal: "#D9C7A3", medalInk: "#1B2B21",
@@ -51,6 +55,7 @@ export const PALETTES = {
     light: {
       acc: "#B03A5B", bar: "#5B9762", bg: "#FFF9F5", btn: "#3E5A3F", btnInk: "#FFFFFF",
       c1: "#EE9CAD", c2: "#B96C7D", c3: "#853D4F", card: "#FFFFFF", cover: "#1E3A2E",
+      field: "#84897F", // borde de campos: 3,4:1 sobre el fondo
       fab: "#3E5A3F", fabInk: "#FFFFFF", foil: "#EBD3A0", hero: "#F6D3D6", heroInk: "#1F2A1F",
       heroMut: "#5A4A4C", hi: "#B03A5B", hiInk: "#FFFFFF", ink: "#1F2A1F", line: "#F0E0DC",
       logo: "#B03A5B", mark: "#F6D3D6", markInk: "#1F2A1F", medal: "#3E5A3F", medalInk: "#F6D3D6",
@@ -60,6 +65,7 @@ export const PALETTES = {
     dark: {
       acc: "#F2A0B2", bar: "#63995D", bg: "#1C1215", btn: "#B5CFAE", btnInk: "#1C1215",
       c1: "#783247", c2: "#B86C7F", c3: "#FCA9BC", card: "#281A1E", cover: "#1E3A2E",
+      field: "#876A70", // borde de campos: 3,8:1 sobre el fondo
       fab: "#B5CFAE", fabInk: "#1C1215", foil: "#EBD3A0", hero: "#4B2532", heroInk: "#FBEBEA",
       heroMut: "#E3BFC5", hi: "#F2A0B2", hiInk: "#1C1215", ink: "#FBEBEA", line: "#4A2F37",
       logo: "#F6B4C0", mark: "#6E3445", markInk: "#FFE9EC", medal: "#B5CFAE", medalInk: "#4B2532",
