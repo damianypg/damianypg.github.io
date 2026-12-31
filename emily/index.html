@@ -154,9 +154,11 @@ const enLinea=/^https?:$/.test(location.protocol)&&!/claude/.test(location.hostn
 let spoti=null,listo=false,pedida=false,sonando=false,conYoutube=false;
 const youtube=auto=>{conYoutube=true;try{spoti?.destroy()}catch{}spoti=null;$('musica').hidden=true;$('completa').hidden=true;$('video').className='';
   $('video').innerHTML=`<iframe title="Morat, Antes de los 20" allow="autoplay; encrypted-media; fullscreen" referrerpolicy="strict-origin-when-cross-origin" src="https://www.youtube-nocookie.com/embed/${DATOS.youtube}?rel=0${auto?'&autoplay=1':''}"></iframe>`};
-const suena=()=>{pedida=true;if(!enLinea||conYoutube||sonando)return;if(listo)spoti.play();else setTimeout(()=>{if(!listo&&!conYoutube)youtube(true)},7000)};
+const suena=()=>{pedida=true;if(!enLinea||conYoutube||sonando)return;if(listo)spoti.play();else setTimeout(()=>{if(!listo&&!conYoutube)youtube(true)},15000)};
 if(enLinea){
   window.onSpotifyIframeApiReady=api=>{if(conYoutube)return;const d=document.createElement('div');$('video').className='sp';$('video').replaceChildren(d);
+    /* Spotify usa carga diferida y el reproductor está al final, hay que forzarla */
+    const yaCarga=()=>$('video').querySelectorAll('iframe').forEach(f=>f.loading='eager');new MutationObserver(yaCarga).observe($('video'),{childList:true,subtree:true});
     api.createController(d,{uri:'spotify:track:'+DATOS.spotify,width:'100%',height:352},c=>{spoti=c;
       c.addListener('ready',()=>{if(listo)return;listo=true;$('musica').hidden=false;if(pedida)c.play()});
       c.addListener('playback_update',e=>{const d=e.data;sonando=!d.isPaused;$('musica').textContent=sonando?'Pausar canción':'Escuchar canción';if(d.duration>0&&d.duration<45000)$('completa').hidden=false})})};
