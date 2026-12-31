@@ -116,12 +116,12 @@ html{scroll-behavior:smooth}[hidden]{display:none!important}
 <!-- CANCIÓN -->
 <style>
 #cancion{background:var(--copper);color:#07190f}#cancion .in{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:36px;align-items:center}#video{aspect-ratio:16/9;background:#07190f;color:var(--pale);display:grid;place-items:center;text-align:center;padding:20px;border-radius:6px}#video:has(iframe){padding:0}#video iframe{width:100%;height:100%;border:0;border-radius:6px}#video .btn{margin-top:16px}#video.sp{display:block;aspect-ratio:auto;min-height:352px;padding:0;background:none}#video.sp iframe{height:352px;border-radius:12px}
-#completa{margin-top:14px}#completa button{text-decoration:underline;padding:0}
+#completa{margin-top:14px}#completa a{color:inherit;font-weight:700}
 #musica{position:fixed;right:max(16px,env(safe-area-inset-right,0px));bottom:16px;z-index:5;background:#051710;color:var(--pale);border:2px solid var(--luna);border-radius:999px;padding:8px 20px;box-shadow:0 6px 18px #0006}
 @media(max-width:700px){#cancion .in{grid-template-columns:minmax(0,1fr)}}
 footer{background:var(--deep);text-align:center;padding:40px 16px}footer .serp{width:110px;margin:0 auto 12px}footer p{margin:6px auto 12px}footer button{text-decoration:underline;color:var(--luna)}
 </style>
-<section class="band" id="cancion"><div class="in"><div><h2>La canción de este año</h2><p class="lead">“Antes de los 20”, de Morat. Te queda exactamente un año para hacerle caso.</p></div><div><div id="video"></div><p id="completa" hidden>Spotify solo deja oír un fragmento sin iniciar sesión. <button id="aYoutube">Escuchar completa en YouTube</button></p></div></div></section>
+<section class="band" id="cancion"><div class="in"><div><h2>La canción de este año</h2><p class="lead">“Antes de los 20”, de Morat. Te queda exactamente un año para hacerle caso.</p></div><div><div id="video"></div><p id="completa"><a target="_blank" rel="noopener" href="https://open.spotify.com/track/2FrWIJn9LaahbmYvzWGr7v">Guardarla en Spotify</a></p></div></div></section>
 <footer><canvas class="serp" width="320" height="397" aria-hidden="true"></canvas><p>Hecho con cariño para Emily, en sus 19.</p><button id="otra">Volver a abrir el sobre</button></footer>
 <button id="musica" hidden>Escuchar canción</button>
 </main>
@@ -132,8 +132,8 @@ footer{background:var(--deep);text-align:center;padding:40px 16px}footer .serp{w
 const DATOS={
   frase:'',                       // la frase de la canción que ella eligió
   credito:'Morat, “Antes de los 20”',
-  spotify:'2FrWIJn9LaahbmYvzWGr7v', // reproductor principal
-  youtube:'ZE_BCBckcCY',          // respaldo, visualizer oficial
+  youtube:'LNWf8MkBKsI',          // principal, audio oficial completo desde el inicio
+  spotify:'2FrWIJn9LaahbmYvzWGr7v', // respaldo, sin sesión solo suena un fragmento
   mensajeTrivia:'Llegaste hasta el final. Nunca dudé de ti, ni en esto ni en nada.',
   fotos:[                         // src: 'img/foto1.jpg'
     {src:'',pie:'Nuestra mejor foto'},{src:'',pie:'El día que nos conocimos'},{src:'',pie:'Una salida'},
@@ -150,22 +150,27 @@ const $=i=>document.getElementById(i),esc=s=>String(s).replace(/[&<>"']/g,c=>'&#
 $('frase').textContent=DATOS.frase||'Aquí aparecerá la frase que ella eligió';$('credito').textContent=DATOS.credito;
 
 const enLinea=/^https?:$/.test(location.protocol)&&!/claude/.test(location.hostname);
-/* Música: Spotify arranca al romper el sello. Si no carga, entra YouTube. */
-let spoti=null,listo=false,pedida=false,sonando=false,conYoutube=false;
-const youtube=auto=>{conYoutube=true;try{spoti?.destroy()}catch{}spoti=null;$('musica').hidden=true;$('completa').hidden=true;$('video').className='';
-  $('video').innerHTML=`<iframe title="Morat, Antes de los 20" allow="autoplay; encrypted-media; fullscreen" referrerpolicy="strict-origin-when-cross-origin" src="https://www.youtube-nocookie.com/embed/${DATOS.youtube}?rel=0${auto?'&autoplay=1':''}"></iframe>`};
-const suena=()=>{pedida=true;if(!enLinea||conYoutube||sonando)return;if(listo)spoti.play();else setTimeout(()=>{if(!listo&&!conYoutube)youtube(true)},15000)};
-if(enLinea){
-  window.onSpotifyIframeApiReady=api=>{if(conYoutube)return;const d=document.createElement('div');$('video').className='sp';$('video').replaceChildren(d);
+/* Música: arranca al romper el sello con el audio oficial de YouTube. Si falla, entra Spotify. */
+let toca=null,listo=false,pedida=false,sonando=false,respaldo=false;
+const boton=()=>{$('musica').hidden=false;$('musica').textContent=sonando?'Pausar canción':'Escuchar canción'};
+const preparado=()=>{if(listo)return;listo=true;boton();if(pedida)toca.play()};
+const carga=(src,falla)=>{const e=document.createElement('script');e.async=true;e.src=src;e.onerror=falla;document.body.append(e)};
+const caja=()=>{const d=document.createElement('div');$('video').replaceChildren(d);return d};
+const spotify=()=>{if(respaldo)return;respaldo=true;listo=sonando=false;toca=null;$('musica').hidden=true;
+  window.onSpotifyIframeApiReady=api=>{$('video').className='sp';const d=caja();
     /* Spotify usa carga diferida y el reproductor está al final, hay que forzarla */
-    const yaCarga=()=>$('video').querySelectorAll('iframe').forEach(f=>f.loading='eager');new MutationObserver(yaCarga).observe($('video'),{childList:true,subtree:true});
-    api.createController(d,{uri:'spotify:track:'+DATOS.spotify,width:'100%',height:352},c=>{spoti=c;
-      c.addListener('ready',()=>{if(listo)return;listo=true;$('musica').hidden=false;if(pedida)c.play()});
-      c.addListener('playback_update',e=>{const d=e.data;sonando=!d.isPaused;$('musica').textContent=sonando?'Pausar canción':'Escuchar canción';if(d.duration>0&&d.duration<45000)$('completa').hidden=false})})};
-  const api=document.createElement('script');api.async=true;api.src='https://open.spotify.com/embed/iframe-api/v1';api.onerror=()=>youtube(pedida);document.body.append(api);
-}else $('video').innerHTML=`<div><p>En la web publicada el reproductor aparece aquí y suena al abrir el sobre.</p><a class="btn" target="_blank" rel="noopener" href="https://open.spotify.com/track/${DATOS.spotify}">Escuchar en Spotify</a></div>`;
-$('musica').onclick=()=>spoti?.togglePlay();
-$('aYoutube').onclick=()=>youtube(true);
+    new MutationObserver(()=>$('video').querySelectorAll('iframe').forEach(f=>f.loading='eager')).observe($('video'),{childList:true,subtree:true});
+    api.createController(d,{uri:'spotify:track:'+DATOS.spotify,width:'100%',height:352},c=>{toca={play:()=>c.play(),cambia:()=>c.togglePlay()};
+      c.addListener('ready',preparado);c.addListener('playback_update',e=>{sonando=!e.data.isPaused;boton()})})};
+  carga('https://open.spotify.com/embed/iframe-api/v1',()=>{})};
+if(enLinea){
+  window.onYouTubeIframeAPIReady=()=>{if(respaldo)return;const y=new YT.Player(caja(),{host:'https://www.youtube-nocookie.com',width:'100%',height:'100%',videoId:DATOS.youtube,playerVars:{rel:0,playsinline:1},events:{
+    onReady(){if(respaldo)return;toca={play:()=>y.playVideo(),cambia:()=>sonando?y.pauseVideo():y.playVideo()};preparado()},
+    onStateChange(e){if(respaldo)return;sonando=e.data===1||e.data===3;boton()},onError:spotify}})};
+  carga('https://www.youtube.com/iframe_api',spotify);
+}else $('video').innerHTML=`<div><p>En la web publicada el reproductor aparece aquí y suena al abrir el sobre.</p><a class="btn" target="_blank" rel="noopener" href="https://www.youtube.com/watch?v=${DATOS.youtube}">Escuchar en YouTube</a></div>`;
+const suena=()=>{pedida=true;if(!enLinea||sonando)return;if(listo)toca.play();else setTimeout(()=>{if(!listo)spotify()},15000)};
+$('musica').onclick=()=>toca?.cambia();
 const abrir=()=>{$('intro').hidden=false;$('cerrado').hidden=false;$('verso').hidden=true;$('todo').inert=true;document.body.style.overflow='hidden';$('sobre').focus({preventScroll:true})};
 $('sobre').onclick=()=>{$('cerrado').hidden=true;$('verso').hidden=false;$('entrar').focus();suena()};
 $('entrar').onclick=()=>{$('intro').hidden=true;$('todo').inert=false;document.body.style.overflow='';scrollTo(0,0)};
